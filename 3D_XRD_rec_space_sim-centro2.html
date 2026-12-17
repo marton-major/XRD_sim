@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Bragg Diffraction: Orthorhombic Lattice, Lab Alignment &amp; Powder (2θ)</title>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f8fafc;
+      --muted: #94a3b8; --blue: #38bdf8; --red: #fb7185; --gold: #fbbf24;
+      --orange: #fb923c; --green: #34d399; --purple: #c084fc;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; }
+    .container { width: 100%; max-width: 1440px; display: flex; flex-direction: column; gap: 10px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 7px; }
+    header h1 { margin: 0; font-size: 1.18rem; }
+    header span { color: var(--muted); font-size: 0.83rem; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 13px; }
+    .control-group { display: flex; flex-direction: column; gap: 3px; }
+    .control-header { display: flex; justify-content: space-between; font-size: 0.80rem; }
+    .val { font-weight: 700; color: var(--blue); }
+    .val.lattice { color: var(--purple); }
+    .val.rot { color: var(--gold); }
+    input[type="range"] { width: 100%; cursor: pointer; margin: 1px 0; }
+    .btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    button { background: #2563eb; color: white; border: none; padding: 5px 9px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.75rem; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button.warn { background: #c2410c; }
+    button.warn:hover { background: #9a3412; }
+    button.sweep-active { background: #059669; box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.4); }
+    button.secondary { background: #334155; }
+    button.secondary:hover:not(:disabled) { background: #475569; }
+    button.mini { padding: 3px 8px; font-size: 0.72rem; }
+    select.speed-select { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    select.speed-select:hover { border-color: var(--blue); }
+    .top-grid { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 10px; }
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 1020px) { .top-grid, .bottom-grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+    .card-title { font-size: 0.85rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    canvas { width: 100%; background: #0b1120; border-radius: 8px; border: 1px solid var(--border); display: block; }
+    #powderCanvas { cursor: crosshair; }
+    .legend { display: flex; flex-wrap: wrap; gap: 11px; font-size: 0.75rem; color: var(--muted); align-items: center; }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .checkbox-label { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; background: rgba(15, 23, 42, 0.55); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.75rem; }
+    .checkbox-label input { accent-color: #fb923c; margin: 0; }
+    .swatch { width: 15px; height: 3px; display: inline-block; }
+    .swatch.dashed { border-top: 2px dashed; background: none !important; height: 0; }
+    .status-badge { padding: 2px 9px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+    .constructive { background: rgba(52, 211, 153, 0.15); color: var(--green); border: 1px solid var(--green); }
+    .forbidden { background: rgba(251, 146, 60, 0.18); color: var(--orange); border: 1px solid var(--orange); }
+    .destructive { background: rgba(251, 113, 133, 0.15); color: var(--red); border: 1px solid var(--red); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>3D Bragg Diffraction: Orthorhombic Lattice (b/a, c/a), Lab Alignment (φ, χ) &amp; Powder</h1>
+      <span>2θ Range 0°–180° • Body-Centered (I) vs. Primitive (P) • Centrosymmetric • Two-Angle Eulerian Alignment</span>
+    </header>
+
+    <div class="controls">
+      <div class="control-group">
+        <div class="control-header"><label for="nSlider">Unit Cells (N³)</label><span class="val" id="nVal">20³ (16,000 atoms)</span></div>
+        <input type="range" id="nSlider" min="0" max="100" step="1" value="20" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="bSlider">Lattice Ratio (b / a)</label><span class="val lattice" id="bVal">1.00 a</span></div>
+        <input type="range" id="bSlider" min="0.50" max="2.00" step="0.01" value="1.00" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="cSlider">Lattice Ratio (c / a)</label><span class="val lattice" id="cVal">1.35 a</span></div>
+        <input type="range" id="cSlider" min="0.50" max="2.00" step="0.01" value="1.35" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="phiSlider">In-Plane Rot (φ)</label><span class="val rot" id="phiVal">0.0°</span></div>
+        <input type="range" id="phiSlider" min="0" max="90" step="0.5" value="0" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="chiSlider">Tilt Angle (χ)</label><span class="val rot" id="chiVal">0.0°</span></div>
+        <input type="range" id="chiSlider" min="0" max="90" step="0.5" value="0" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="twoThetaSlider">Diffraction Angle (2θ)</label><span class="val" id="twoThetaVal">30.06°</span></div>
+        <input type="range" id="twoThetaSlider" min="0" max="180" step="0.1" value="30.06" />
+      </div>
+      <div class="control-group">
+        <div class="control-header"><label for="lambdaSlider">Wavelength (λ / a)</label><span class="val" id="lambdaVal">0.35 a</span></div>
+        <input type="range" id="lambdaSlider" min="0.25" max="2.0" step="0.01" value="0.35" />
+      </div>
+      <div class="control-group" style="grid-column: span 2; justify-content: center;">
+        <div class="btn-row">
+          <button id="btnAutoSweep" class="secondary">▶ Auto-Sweep 2θ</button>
+          <select id="sweepSpeedSelect" class="speed-select" title="2θ Sweep Speed">
+            <option value="4">0.25× (4°/s)</option>
+            <option value="8">0.5× (8°/s)</option>
+            <option value="16" selected>1× (16°/s)</option>
+            <option value="32">2× (32°/s)</option>
+            <option value="64">4× (64°/s)</option>
+          </select>
+          <button id="presetHK0" class="secondary">Slice HK0</button>
+          <button id="presetForbidden" class="warn">Forbidden (001)</button>
+          <button id="presetAllowed">Allowed (002)</button>
+          <button id="btnResetAngles" class="secondary">Reset φ, χ</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-grid">
+      <div class="card">
+        <div class="card-title">
+          <span>1. Sample Alignment Schematic in Lab Coordinates</span>
+          <label class="checkbox-label"><input type="checkbox" id="chkCentered" checked /><span>Body-Centered I (8×⅛ corner + 1 body = 2 atoms)</span></label>
+        </div>
+        <canvas id="schemaCanvas" width="520" height="310"></canvas>
+        <div class="legend">
+          <div class="legend-item"><span style="color:#fb7185;font-weight:700;">—</span> Crystal <strong>a</strong></div>
+          <div class="legend-item"><span style="color:#34d399;font-weight:700;">—</span> Crystal <strong>b</strong></div>
+          <div class="legend-item"><span style="color:#38bdf8;font-weight:700;">—</span> Crystal <strong>c</strong></div>
+          <div class="legend-item"><span style="color:#fbbf24;font-weight:700;">—</span> Lab <strong>Z<sub>lab</sub> ∥ Δk</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>2. Reciprocal Space Slice (In Diffraction Plane) &amp; Ewald Circle</span>
+          <span id="zoneLabel" style="font-size:0.78rem;color:var(--purple);font-weight:700;">Plane: H0L (Zone [0 1 0])</span>
+        </div>
+        <canvas id="recipCanvas" width="760" height="310"></canvas>
+        <div class="legend">
+          <div class="legend-item"><span style="color:var(--green);">●</span> Allowed (h+k+l even)</div>
+          <div class="legend-item"><span style="color:var(--orange);">○</span> Forbidden (h+k+l odd)</div>
+          <div class="legend-item"><span class="swatch dashed" style="border-color:#f8fafc;"></span> Ewald Circle (R = 2π/λ)</div>
+          <div class="legend-item"><span class="swatch" style="background:var(--gold);"></span> Δk</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="card">
+        <div class="card-title">
+          <span>3. Single-Crystal Scan I(2θ) at Alignment (φ, χ) [0°–180°]</span>
+          <div id="laueStatus" class="status-badge constructive">Allowed Peak (100.0%)</div>
+        </div>
+        <canvas id="detectorCanvas" width="640" height="255"></canvas>
+        <div style="font-size:0.75rem;color:var(--muted);">Reciprocal nodes steered onto the vertical <strong>Δk</strong> axis by <strong>(φ, χ)</strong> produce Bragg peaks vs. <strong>2θ</strong> here.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>4. Theoretical 3D Powder ⟨I(2θ)⟩</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="inspectedPeakTag" style="font-size:0.74rem;color:var(--gold);font-weight:700;"></span>
+            <span id="powderRangeLabel" style="font-size:0.75rem;color:var(--green);font-weight:700;">0.0° – 180.0°</span>
+            <button id="btnResetZoom" class="secondary mini" disabled>Reset Zoom</button>
+          </div>
+        </div>
+        <canvas id="powderCanvas" width="640" height="255"></canvas>
+        <div style="font-size:0.75rem;color:var(--muted);"><strong>Double-click any peak</strong> to align (2θ, φ, χ) to inspect that (hkl) plane (click again to cycle degenerate reflections). Drag to zoom 2θ; <strong>Shift+drag</strong> to pan.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const sCtx = $('schemaCanvas').getContext('2d');
+    const rCtx = $('recipCanvas').getContext('2d');
+    const dCtx = $('detectorCanvas').getContext('2d');
+    const pCtx = $('powderCanvas').getContext('2d');
+
+    const TT_MIN = 0.0, TT_MAX = 180.0, SCAN_SAMPLES = 1200, PLOT_PAD = 34;
+    let nCells = 20, bRatio = 1.00, cRatio = 1.35, phiDeg = 0.0, chiDeg = 0.0, twoThetaDeg = 30.06, lambda = 0.35;
+    let autoSweep = false, sweepDir = 1, sweepSpeed = 16.0, lastTimestamp = null;
+    let pZoomMin = TT_MIN, pZoomMax = TT_MAX, dragMode = null, dragStartX = 0, dragCurX = 0;
+    let panStartMin = TT_MIN, panStartMax = TT_MAX, lastInspectedGroupIdx = -1, lastInspectedSubIdx = 0;
+    let theoRings = [], theoMaxVal = 1.0, powderPeakMarkers = [], lastTheoKey = '';
+
+    const getPlotGeom = (c) => ({ pad: PLOT_PAD, plotW: c.width - PLOT_PAD * 1.4, baseY: c.height - PLOT_PAD * 1.05, plotH: c.height - PLOT_PAD * 1.95 });
+
+    function getBasis() {
+      const phi = (phiDeg * Math.PI) / 180, chi = (chiDeg * Math.PI) / 180;
+      const cp = Math.cos(phi), sp = Math.sin(phi), cc = Math.cos(chi), sc = Math.sin(chi);
+      return {
+        aHat: { x: cp, y: cc * sp, z: sc * sp },
+        bHat: { x: -sp, y: cc * cp, z: sc * cp },
+        cHat: { x: 0, y: -sc, z: cc }
+      };
+    }
+
+    function updateZoomUI() {
+      $('btnResetZoom').disabled = !(pZoomMin > TT_MIN + 0.1 || pZoomMax < TT_MAX - 0.1);
+      const dec = (pZoomMax - pZoomMin) < 10 ? 2 : 1;
+      $('powderRangeLabel').textContent = `${pZoomMin.toFixed(dec)}° – ${pZoomMax.toFixed(dec)}°`;
+    }
+
+    function resetPowderZoom() { pZoomMin = TT_MIN; pZoomMax = TT_MAX; updateZoomUI(); }
+    $('btnResetZoom').addEventListener('click', resetPowderZoom);
+
+    function clientXToCanvasX(c, clientX) {
+      const r = c.getBoundingClientRect();
+      return ((clientX - r.left) / r.width) * c.width;
+    }
+
+    $('powderCanvas').addEventListener('dblclick', (e) => {
+      const cx = clientXToCanvasX($('powderCanvas'), e.clientX);
+      const { pad, plotW } = getPlotGeom($('powderCanvas'));
+      if (cx < pad || cx > pad + plotW) return;
+      const span = pZoomMax - pZoomMin;
+      let bestIdx = -1, bestDist = 16;
+      for (let m = 0; m < powderPeakMarkers.length; m++) {
+        const pk = powderPeakMarkers[m];
+        if (pk.twoTheta < pZoomMin || pk.twoTheta > pZoomMax || pk.normHeight < 0.02) continue;
+        const d = Math.abs(cx - (pad + ((pk.twoTheta - pZoomMin) / span) * plotW));
+        if (d < bestDist) { bestDist = d; bestIdx = m; }
+      }
+      if (bestIdx !== -1 && nCells > 0) {
+        const pk = powderPeakMarkers[bestIdx];
+        if (lastInspectedGroupIdx === bestIdx) lastInspectedSubIdx = (lastInspectedSubIdx + 1) % pk.origins.length;
+        else { lastInspectedGroupIdx = bestIdx; lastInspectedSubIdx = 0; }
+        const o = pk.origins[lastInspectedSubIdx];
+        if (autoSweep) setAutoSweep(false);
+        twoThetaDeg = Math.max(TT_MIN, Math.min(TT_MAX, o.twoTheta));
+        phiDeg = o.phiDeg; chiDeg = o.chiDeg;
+        $('twoThetaSlider').value = twoThetaDeg; $('phiSlider').value = phiDeg; $('chiSlider').value = chiDeg;
+        const hint = pk.origins.length > 1 ? ` [${lastInspectedSubIdx + 1}/${pk.origins.length}]` : '';
+        $('inspectedPeakTag').textContent = `(${o.h},${o.k},${o.l}) @ φ=${o.phiDeg.toFixed(1)}°, χ=${o.chiDeg.toFixed(1)}°${hint}`;
+        updateLabels();
+      } else resetPowderZoom();
+    });
+
+    $('powderCanvas').addEventListener('mousedown', (e) => {
+      const cx = clientXToCanvasX($('powderCanvas'), e.clientX);
+      const { pad, plotW } = getPlotGeom($('powderCanvas'));
+      if (cx < pad || cx > pad + plotW) return;
+      dragStartX = dragCurX = cx;
+      if (e.shiftKey || e.button === 1) { dragMode = 'pan'; panStartMin = pZoomMin; panStartMax = pZoomMax; $('powderCanvas').style.cursor = 'grabbing'; }
+      else if (e.button === 0) dragMode = 'zoom';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragMode) return;
+      const { pad, plotW } = getPlotGeom($('powderCanvas'));
+      dragCurX = Math.max(pad, Math.min(pad + plotW, clientXToCanvasX($('powderCanvas'), e.clientX)));
+      if (dragMode === 'pan') {
+        const span = panStartMax - panStartMin, dDeg = -((dragCurX - dragStartX) / plotW) * span;
+        pZoomMin = Math.max(TT_MIN, Math.min(TT_MAX - span, panStartMin + dDeg));
+        pZoomMax = pZoomMin + span;
+        updateZoomUI();
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (dragMode === 'zoom') {
+        const { pad, plotW } = getPlotGeom($('powderCanvas'));
+        const x1 = Math.min(dragStartX, dragCurX), x2 = Math.max(dragStartX, dragCurX);
+        if (x2 - x1 > 8) {
+          const span = pZoomMax - pZoomMin;
+          const nMin = pZoomMin + ((x1 - pad) / plotW) * span, nMax = pZoomMin + ((x2 - pad) / plotW) * span;
+          if (nMax - nMin >= 0.5) { pZoomMin = Math.max(TT_MIN, nMin); pZoomMax = Math.min(TT_MAX, nMax); updateZoomUI(); }
+        }
+      }
+      dragMode = null; $('powderCanvas').style.cursor = 'crosshair';
+    });
+
+    $('powderCanvas').addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const { pad, plotW } = getPlotGeom($('powderCanvas'));
+      const frac = Math.max(0, Math.min(1, (clientXToCanvasX($('powderCanvas'), e.clientX) - pad) / plotW));
+      const span = pZoomMax - pZoomMin, anchor = pZoomMin + frac * span;
+      const newSpan = Math.max(0.6, Math.min(TT_MAX - TT_MIN, span * (e.deltaY < 0 ? 0.72 : 1.38)));
+      pZoomMin = Math.max(TT_MIN, Math.min(TT_MAX - newSpan, anchor - frac * newSpan));
+      pZoomMax = pZoomMin + newSpan;
+      updateZoomUI();
+    }, { passive: false });
+
+    function updateLabels() {
+
+          const isI = $('chkCentered').checked;
+          const atomsPerCell = 8 * (1 / 8) + (isI ? 1 : 0);
+          const atoms = nCells * nCells * nCells * atomsPerCell;
+          $('nVal').textContent = `${nCells}³ (${atoms.toLocaleString()} atoms; ${isI ? '8×⅛ + 1' : '8×⅛'}/cell)`;
+
+      $('bVal').textContent = `${bRatio.toFixed(2)} a`;
+      $('cVal').textContent = `${cRatio.toFixed(2)} a`;
+      $('phiVal').textContent = `${phiDeg.toFixed(1)}°`;
+      $('chiVal').textContent = `${chiDeg.toFixed(1)}°`;
+      $('twoThetaVal').textContent = `${twoThetaDeg.toFixed(2)}°`;
+      $('lambdaVal').textContent = `${lambda.toFixed(2)} a`;
+
+      const { aHat, bHat, cHat } = getBasis();
+      const u = aHat.y, v = bHat.y * bRatio, w = cHat.y * cRatio;
+      const m = Math.max(Math.abs(u), Math.abs(v), Math.abs(w), 1e-4);
+      if (Math.abs(u) < 0.02 && Math.abs(v) < 0.02) $('zoneLabel').textContent = 'Plane: HK0 (Zone [0 0 1])';
+      else if (Math.abs(u) < 0.02 && Math.abs(w) < 0.02) $('zoneLabel').textContent = 'Plane: H0L (Zone [0 1 0])';
+      else if (Math.abs(v) < 0.02 && Math.abs(w) < 0.02) $('zoneLabel').textContent = 'Plane: 0KL (Zone [1 0 0])';
+      else $('zoneLabel').textContent = `Zone ≈ [${(u / m).toFixed(2)}, ${(v / m).toFixed(2)}, ${(w / m).toFixed(2)}]`;
+    }
+
+    function evalRawPowderAtTwoTheta(ttDeg) {
+      if (nCells <= 0 || theoRings.length === 0) return 0;
+      const thetaRad = (ttDeg * 0.5 * Math.PI) / 180;
+      const q = (2.0 / lambda) * Math.sin(thetaRad), effN = Math.max(2, nCells);
+      let sumI = 0;
+      for (let r = 0; r < theoRings.length; r++) {
+        const { g, weight } = theoRings[r];
+        const hp = Math.PI * effN * (q - g);
+        let prof = 0;
+        if (Math.abs(hp) < 1e-6) prof = 1.0;
+        else if (Math.abs(hp) <= Math.PI * 6) { const s = Math.sin(hp) / hp; prof = s * s; }
+        sumI += (weight * prof) / Math.max(0.08, q * q);
+      }
+      return sumI;
+    }
+
+    function updateTheoreticalPowder() {
+      const key = `${nCells}|${bRatio.toFixed(3)}|${cRatio.toFixed(3)}|${lambda.toFixed(3)}|${$('chkCentered').checked}`;
+      if (key === lastTheoKey) return;
+      lastTheoKey = key;
+      theoRings = []; powderPeakMarkers = []; theoMaxVal = 1.0; lastInspectedGroupIdx = -1; $('inspectedPeakTag').textContent = '';
+      if (nCells <= 0) return;
+
+      const maxG = 2.0 / lambda + 0.5;
+      const maxH = Math.ceil(maxG) + 1, maxK = Math.ceil(maxG * bRatio) + 1, maxL = Math.ceil(maxG * cRatio) + 1;
+      for (let h = 0; h <= maxH; h++) {
+        for (let k = 0; k <= maxK; k++) {
+          for (let l = 0; l <= maxL; l++) {
+            if (h === 0 && k === 0 && l === 0) continue;
+            if ($('chkCentered').checked && Math.abs(h + k + l) % 2 === 1) continue;
+            const gx = h, gy = k / bRatio, gz = l / cRatio, g = Math.hypot(gx, gy, gz);
+            if (g <= maxG) theoRings.push({ h, k, l, gx, gy, gz, g, weight: (h === 0 ? 1 : 2) * (k === 0 ? 1 : 2) * (l === 0 ? 1 : 2) });
+          }
+        }
+      }
+
+      let maxVal = 0;
+      for (let i = 0; i <= SCAN_SAMPLES; i++) {
+        const v = evalRawPowderAtTwoTheta(TT_MIN + (i / SCAN_SAMPLES) * (TT_MAX - TT_MIN));
+        if (v > maxVal) maxVal = v;
+      }
+
+      const rawPeaks = [];
+      for (let r = 0; r < theoRings.length; r++) {
+        const { h, k, l, gx, gy, gz, g } = theoRings[r];
+        const sinVal = (g * lambda) / 2.0;
+        if (sinVal > 1.0) continue;
+        const twoTheta = (2 * Math.asin(sinVal) * 180) / Math.PI;
+        if (twoTheta < TT_MIN || twoTheta > TT_MAX) continue;
+        const v = evalRawPowderAtTwoTheta(twoTheta);
+        if (v > maxVal) maxVal = v;
+        rawPeaks.push({
+          h, k, l, twoTheta,
+          phiDeg: (gx === 0 && gy === 0) ? 0 : (Math.atan2(gx, gy) * 180) / Math.PI,
+          chiDeg: (Math.acos(Math.min(1, gz / g)) * 180) / Math.PI,
+          rawHeight: v, text: `(${h},${k},${l})`
+        });
+      }
+      theoMaxVal = maxVal > 1e-9 ? maxVal : 1.0;
+
+      rawPeaks.sort((a, b) => a.twoTheta - b.twoTheta);
+      for (let p of rawPeaks) {
+        const normH = p.rawHeight / theoMaxVal, last = powderPeakMarkers[powderPeakMarkers.length - 1];
+        if (last && Math.abs(p.twoTheta - last.twoTheta) < 0.16) {
+          if (!last.labels.includes(p.text)) { last.labels.push(p.text); last.origins.push({ h: p.h, k: p.k, l: p.l, twoTheta: p.twoTheta, phiDeg: p.phiDeg, chiDeg: p.chiDeg }); }
+          last.normHeight = Math.max(last.normHeight, normH);
+        } else {
+          powderPeakMarkers.push({ twoTheta: p.twoTheta, normHeight: normH, labels: [p.text], origins: [{ h: p.h, k: p.k, l: p.l, twoTheta: p.twoTheta, phiDeg: p.phiDeg, chiDeg: p.chiDeg }] });
+        }
+      }
+    }
+
+    function setAutoSweep(active) {
+      autoSweep = active;
+      $('btnAutoSweep').textContent = autoSweep ? '⏹ Stop Sweep' : '▶ Auto-Sweep 2θ';
+      $('btnAutoSweep').className = autoSweep ? 'sweep-active' : 'secondary';
+    }
+
+    $('btnAutoSweep').addEventListener('click', () => setAutoSweep(!autoSweep));
+    $('sweepSpeedSelect').addEventListener('change', (e) => { sweepSpeed = parseFloat(e.target.value); });
+    $('nSlider').addEventListener('input', (e) => { nCells = parseInt(e.target.value, 10); updateLabels(); });
+    $('bSlider').addEventListener('input', (e) => { bRatio = parseFloat(e.target.value); updateLabels(); });
+    $('cSlider').addEventListener('input', (e) => { cRatio = parseFloat(e.target.value); updateLabels(); });
+    $('phiSlider').addEventListener('input', (e) => { phiDeg = parseFloat(e.target.value); $('inspectedPeakTag').textContent = ''; updateLabels(); });
+    $('chiSlider').addEventListener('input', (e) => { chiDeg = parseFloat(e.target.value); $('inspectedPeakTag').textContent = ''; updateLabels(); });
+    $('chkCentered').addEventListener('change', updateLabels);
+    $('lambdaSlider').addEventListener('input', (e) => { lambda = parseFloat(e.target.value); updateLabels(); });
+    $('twoThetaSlider').addEventListener('input', (e) => { if (autoSweep) setAutoSweep(false); twoThetaDeg = parseFloat(e.target.value); $('inspectedPeakTag').textContent = ''; updateLabels(); });
+
+    $('btnResetAngles').addEventListener('click', () => {
+      phiDeg = 0; chiDeg = 0; $('phiSlider').value = 0; $('chiSlider').value = 0; $('inspectedPeakTag').textContent = ''; updateLabels();
+    });
+
+    $('presetHK0').addEventListener('click', () => {
+      if (autoSweep) setAutoSweep(false);
+      phiDeg = 90; chiDeg = 90; $('phiSlider').value = 90; $('chiSlider').value = 90;
+      twoThetaDeg = Math.max(TT_MIN, (2 * Math.asin(Math.min(1, lambda)) * 180) / Math.PI);
+      $('twoThetaSlider').value = twoThetaDeg; $('inspectedPeakTag').textContent = 'HK0 Plane (200 aligned)'; updateLabels();
+    });
+
+    $('presetForbidden').addEventListener('click', () => {
+      if (autoSweep) setAutoSweep(false);
+      phiDeg = 0; chiDeg = 0; $('phiSlider').value = 0; $('chiSlider').value = 0;
+      twoThetaDeg = Math.max(TT_MIN, (2 * Math.asin(Math.min(1, lambda / (2 * cRatio))) * 180) / Math.PI);
+      $('twoThetaSlider').value = twoThetaDeg; $('inspectedPeakTag').textContent = ''; updateLabels();
+    });
+
+    $('presetAllowed').addEventListener('click', () => {
+      if (autoSweep) setAutoSweep(false);
+      phiDeg = 0; chiDeg = 0; $('phiSlider').value = 0; $('chiSlider').value = 0;
+      twoThetaDeg = Math.max(TT_MIN, (2 * Math.asin(Math.min(1, lambda / cRatio)) * 180) / Math.PI);
+      $('twoThetaSlider').value = twoThetaDeg; $('inspectedPeakTag').textContent = ''; updateLabels();
+    });
+
+    function laue1D(phase, N) {
+      const half = phase * 0.5, denom = Math.sin(half);
+      if (Math.abs(denom) < 1e-9) return Math.pow(-1, (N - 1) * Math.round(half / Math.PI));
+      return Math.sin(N * half) / (N * denom);
+    }
+
+    function evaluateDiffraction3D(ttDeg) {
+      if (nCells <= 0) return { peakIntensity: 0, cornerPeakIntensity: 0 };
+      const thetaRad = (ttDeg * 0.5 * Math.PI) / 180, phi = (phiDeg * Math.PI) / 180, chi = (chiDeg * Math.PI) / 180;
+      const dkMag = ((4 * Math.PI) / lambda) * Math.sin(thetaRad);
+      const pA = dkMag * Math.sin(chi) * Math.sin(phi);
+      const pB = dkMag * Math.sin(chi) * Math.cos(phi) * bRatio;
+      const pC = dkMag * Math.cos(chi) * cRatio;
+      const amp = laue1D(pA, nCells) * laue1D(pB, nCells) * laue1D(pC, nCells);
+      const corner = amp * amp;
+      if (!$('chkCentered').checked) return { peakIntensity: corner, cornerPeakIntensity: corner };
+
+      // Centrosymmetric I-cell around cell center: 8 corners * (1/8) + 1 body center
+      const fCorners = 8 * (1 / 8) * Math.cos(pA * 0.5) * Math.cos(pB * 0.5) * Math.cos(pC * 0.5);
+      const fNorm = (fCorners + 1.0) / 2.0;
+      return { peakIntensity: corner * fNorm * fNorm, cornerPeakIntensity: corner };
+    }
+
+
+    function drawArrow(ctx, x1, y1, x2, y2, color, label, lw = 2.4, font = 'bold 12px system-ui, sans-serif') {
+      const dx = x2 - x1, dy = y2 - y1;
+      if (Math.hypot(dx, dy) < 2) return;
+      const ang = Math.atan2(dy, dx), hl = 8.5;
+      ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - hl * Math.cos(ang - Math.PI / 6), y2 - hl * Math.sin(ang - Math.PI / 6));
+      ctx.lineTo(x2 - hl * Math.cos(ang + Math.PI / 6), y2 - hl * Math.sin(ang + Math.PI / 6));
+      ctx.closePath(); ctx.fill();
+      if (label) { ctx.font = font; ctx.fillText(label, x2 + 7 * Math.cos(ang), y2 + 7 * Math.sin(ang)); }
+      ctx.restore();
+    }
+
+    function renderAlignmentSchematic() {
+      const W = $('schemaCanvas').width, H = $('schemaCanvas').height;
+      sCtx.clearRect(0, 0, W, H);
+      const cx = W * 0.48, cy = H * 0.56;
+      const iso = (X, Y, Z) => ({ u: cx + 0.88 * X - 0.52 * Y, v: cy - Z + 0.26 * X + 0.34 * Y });
+
+      const dp = [iso(-115, 0, -65), iso(125, 0, -65), iso(125, 0, 118), iso(-115, 0, 118)];
+      sCtx.save();
+      sCtx.beginPath(); dp.forEach((p, i) => i === 0 ? sCtx.moveTo(p.u, p.v) : sCtx.lineTo(p.u, p.v)); sCtx.closePath();
+      sCtx.fillStyle = 'rgba(56, 189, 248, 0.06)'; sCtx.fill();
+      sCtx.strokeStyle = 'rgba(56, 189, 248, 0.28)'; sCtx.setLineDash([4, 4]); sCtx.lineWidth = 1.1; sCtx.stroke();
+      sCtx.restore();
+      sCtx.fillStyle = 'rgba(148, 163, 184, 0.78)'; sCtx.font = '10.5px system-ui, sans-serif';
+      sCtx.fillText('Diffraction Plane (X–Z)', dp[3].u + 8, dp[3].v + 15);
+
+      const pO = iso(0, 0, 0), pLX = iso(120, 0, 0), pLY = iso(0, 108, 0), pLZ = iso(0, 0, 118);
+      drawArrow(sCtx, pO.u, pO.v, pLX.u, pLX.v, 'rgba(148,163,184,0.75)', 'X_lab', 1.6, 'bold 11px system-ui,sans-serif');
+      drawArrow(sCtx, pO.u, pO.v, pLY.u, pLY.v, 'rgba(148,163,184,0.75)', 'Y_lab', 1.6, 'bold 11px system-ui,sans-serif');
+      drawArrow(sCtx, pO.u, pO.v, pLZ.u, pLZ.v, '#fbbf24', 'Z_lab (Δk)', 2.3, 'bold 11.5px system-ui,sans-serif');
+
+      const th = (twoThetaDeg * 0.5 * Math.PI) / 180;
+      const k0s = iso(-95 * Math.cos(th), 0, 95 * Math.sin(th)), k0e = iso(-26 * Math.cos(th), 0, 26 * Math.sin(th));
+      const ks = iso(26 * Math.cos(th), 0, 26 * Math.sin(th)), ke = iso(95 * Math.cos(th), 0, 95 * Math.sin(th));
+      drawArrow(sCtx, k0s.u, k0s.v, k0e.u, k0e.v, 'rgba(56,189,248,0.75)', 'k₀', 1.8, 'bold 11px system-ui,sans-serif');
+      drawArrow(sCtx, ks.u, ks.v, ke.u, ke.v, 'rgba(251,113,133,0.75)', 'k', 1.8, 'bold 11px system-ui,sans-serif');
+
+      const { aHat, bHat, cHat } = getBasis();
+      const ha = 23, hb = 23 * bRatio, hc = 23 * cRatio;
+      const cellPt = (sa, sb, sc) => iso(
+        sa * ha * aHat.x + sb * hb * bHat.x + sc * hc * cHat.x,
+        sa * ha * aHat.y + sb * hb * bHat.y + sc * hc * cHat.y,
+        sa * ha * aHat.z + sb * hb * bHat.z + sc * hc * cHat.z
+      );
+      const vtx = [cellPt(-1,-1,-1), cellPt(1,-1,-1), cellPt(1,1,-1), cellPt(-1,1,-1), cellPt(-1,-1,1), cellPt(1,-1,1), cellPt(1,1,1), cellPt(-1,1,1)];
+      const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+
+      sCtx.save();
+      sCtx.fillStyle = 'rgba(192, 132, 252, 0.12)';
+      [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6]].forEach((f) => {
+        sCtx.beginPath(); f.forEach((idx, k) => k === 0 ? sCtx.moveTo(vtx[idx].u, vtx[idx].v) : sCtx.lineTo(vtx[idx].u, vtx[idx].v)); sCtx.closePath(); sCtx.fill();
+      });
+      sCtx.strokeStyle = 'rgba(226, 232, 240, 0.72)'; sCtx.lineWidth = 1.4;
+
+      // Draw 1/8 octant wedges at the 8 unit-cell corners (sliced by the 3 adjacent cell faces)
+      const octR = 8.5;
+      const cornersSign = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      cornersSign.forEach(([sa, sb, sc], idx) => {
+        const origin = vtx[idx];
+        const edgeA = iso(
+          (sa * ha - sa * octR) * aHat.x + sb * hb * bHat.x + sc * hc * cHat.x,
+          (sa * ha - sa * octR) * aHat.y + sb * hb * bHat.y + sc * hc * cHat.y,
+          (sa * ha - sa * octR) * aHat.z + sb * hb * bHat.z + sc * hc * cHat.z
+        );
+        const edgeB = iso(
+          sa * ha * aHat.x + (sb * hb - sb * octR) * bHat.x + sc * hc * cHat.x,
+          sa * ha * aHat.y + (sb * hb - sb * octR) * bHat.y + sc * hc * cHat.y,
+          sa * ha * aHat.z + (sb * hb - sb * octR) * bHat.z + sc * hc * cHat.z
+        );
+        const edgeC = iso(
+          sa * ha * aHat.x + sb * hb * bHat.x + (sc * hc - sc * octR) * cHat.x,
+          sa * ha * aHat.y + sb * hb * bHat.y + (sc * hc - sc * octR) * cHat.y,
+          sa * ha * aHat.z + sb * hb * bHat.z + (sc * hc - sc * octR) * cHat.z
+        );
+
+        const drawSlice = (p1, p2, fill) => {
+          const mid = { u: (p1.u + p2.u) * 0.5, v: (p1.v + p2.v) * 0.5 };
+          const ctrl = { u: origin.u + (mid.u - origin.u) * 1.42, v: origin.v + (mid.v - origin.v) * 1.42 };
+          sCtx.beginPath();
+          sCtx.moveTo(origin.u, origin.v);
+          sCtx.lineTo(p1.u, p1.v);
+          sCtx.quadraticCurveTo(ctrl.u, ctrl.v, p2.u, p2.v);
+          sCtx.closePath();
+          sCtx.fillStyle = fill;
+          sCtx.fill();
+          sCtx.strokeStyle = '#94a3b8';
+          sCtx.lineWidth = 0.8;
+          sCtx.stroke();
+        };
+
+        drawSlice(edgeA, edgeB, 'rgba(226, 232, 240, 0.85)');
+        drawSlice(edgeB, edgeC, 'rgba(148, 163, 184, 0.85)');
+        drawSlice(edgeA, edgeC, 'rgba(203, 213, 225, 0.85)');
+      });
+
+      sCtx.fillStyle = '#cbd5e1'; sCtx.font = 'bold 10px system-ui,sans-serif';
+      sCtx.fillText('⅛', vtx[1].u + 5, vtx[1].v + 4);
+
+      if ($('chkCentered').checked) {
+        const bodyGrad = sCtx.createRadialGradient(pO.u - 2.5, pO.v - 2.5, 1, pO.u, pO.v, 8.5);
+        bodyGrad.addColorStop(0, '#fed7aa');
+        bodyGrad.addColorStop(0.5, '#fb923c');
+        bodyGrad.addColorStop(1, '#9a3412');
+        sCtx.fillStyle = bodyGrad;
+        sCtx.beginPath(); sCtx.arc(pO.u, pO.v, 8.5, 0, Math.PI * 2); sCtx.fill();
+        sCtx.strokeStyle = '#0b1120'; sCtx.lineWidth = 1.1; sCtx.stroke();
+        sCtx.fillStyle = '#fb923c'; sCtx.font = 'bold 10.5px system-ui,sans-serif';
+        sCtx.fillText('1', pO.u + 10, pO.v - 6);
+      }
+
+
+
+      const pA = iso(aHat.x * (ha + 28), aHat.y * (ha + 28), aHat.z * (ha + 28));
+      const pB = iso(bHat.x * (hb + 28), bHat.y * (hb + 28), bHat.z * (hb + 28));
+      const pC = iso(cHat.x * (hc + 28), cHat.y * (hc + 28), cHat.z * (hc + 28));
+      drawArrow(sCtx, pO.u, pO.v, pA.u, pA.v, '#fb7185', 'a', 2.4);
+      drawArrow(sCtx, pO.u, pO.v, pB.u, pB.v, '#34d399', 'b', 2.4);
+      drawArrow(sCtx, pO.u, pO.v, pC.u, pC.v, '#38bdf8', 'c', 2.4);
+
+      if (chiDeg > 1.5) {
+        sCtx.save(); sCtx.strokeStyle = '#fbbf24'; sCtx.lineWidth = 1.6; sCtx.beginPath();
+        for (let i = 0; i <= 20; i++) {
+          const ang = (i / 20) * ((chiDeg * Math.PI) / 180), pt = iso(0, -36 * Math.sin(ang), 36 * Math.cos(ang));
+          i === 0 ? sCtx.moveTo(pt.u, pt.v) : sCtx.lineTo(pt.u, pt.v);
+        }
+        sCtx.stroke();
+        const pm = iso(0, -44 * Math.sin((chiDeg * Math.PI) / 360), 44 * Math.cos((chiDeg * Math.PI) / 360));
+        sCtx.fillStyle = '#fbbf24'; sCtx.font = 'bold 10.5px system-ui,sans-serif'; sCtx.fillText(`χ=${chiDeg.toFixed(0)}°`, pm.u - 8, pm.v - 3);
+        sCtx.restore();
+      }
+
+      if (phiDeg > 1.5) {
+        sCtx.save(); sCtx.strokeStyle = '#c084fc'; sCtx.lineWidth = 1.6; sCtx.beginPath();
+        const chi = (chiDeg * Math.PI) / 180;
+        for (let i = 0; i <= 20; i++) {
+          const p = (i / 20) * ((phiDeg * Math.PI) / 180);
+          const pt = iso(32 * Math.cos(p), 32 * Math.cos(chi) * Math.sin(p), 32 * Math.sin(chi) * Math.sin(p));
+          i === 0 ? sCtx.moveTo(pt.u, pt.v) : sCtx.lineTo(pt.u, pt.v);
+        }
+        sCtx.stroke();
+        const pHalf = (phiDeg * Math.PI) / 360;
+        const pm = iso(38 * Math.cos(pHalf), 38 * Math.cos(chi) * Math.sin(pHalf), 38 * Math.sin(chi) * Math.sin(pHalf));
+        sCtx.fillStyle = '#c084fc'; sCtx.font = 'bold 10.5px system-ui,sans-serif'; sCtx.fillText(`φ=${phiDeg.toFixed(0)}°`, pm.u + 4, pm.v + 4);
+        sCtx.restore();
+      }
+
+      sCtx.fillStyle = '#cbd5e1'; sCtx.font = '11px system-ui, sans-serif';
+      sCtx.fillText(`2θ = ${twoThetaDeg.toFixed(1)}° (k₀–k angle)  •  φ = ${phiDeg.toFixed(1)}°  •  χ = ${chiDeg.toFixed(1)}°`, 12, H - 10);
+    }
+
+    function renderReciprocalSpace() {
+      const W = $('recipCanvas').width, H = $('recipCanvas').height;
+      rCtx.clearRect(0, 0, W, H);
+
+      const { peakIntensity, cornerPeakIntensity } = evaluateDiffraction3D(twoThetaDeg);
+      const pct = (peakIntensity * 100).toFixed(1);
+      if (nCells === 0) { $('laueStatus').className = 'status-badge destructive'; $('laueStatus').textContent = 'Empty Beam (0.0%)'; }
+      else if ($('chkCentered').checked && cornerPeakIntensity * 100 > 35 && peakIntensity < 0.02) { $('laueStatus').className = 'status-badge forbidden'; $('laueStatus').textContent = `Forbidden (${pct}%)`; }
+      else if (peakIntensity >= 0.45) { $('laueStatus').className = 'status-badge constructive'; $('laueStatus').textContent = `Allowed Peak (${pct}%)`; }
+      else { $('laueStatus').className = 'status-badge destructive'; $('laueStatus').textContent = `Off-Bragg (${pct}%)`; }
+
+      const pxPerInvA = 29, ox = W * 0.50, oy = H * 0.84;
+      const { aHat, bHat, cHat } = getBasis();
+      const bStar = { x: bHat.x / bRatio, y: bHat.y / bRatio, z: bHat.z / bRatio };
+      const cStar = { x: cHat.x / cRatio, y: cHat.y / cRatio, z: cHat.z / cRatio };
+      const toPx = (X, Z) => ({ u: ox + X * pxPerInvA, v: oy - Z * pxPerInvA });
+
+      rCtx.save(); rCtx.strokeStyle = 'rgba(148,163,184,0.10)'; rCtx.lineWidth = 1;
+      for (let g = -15; g <= 15; g++) {
+        const vx = ox + g * pxPerInvA, hz = oy - g * pxPerInvA;
+        if (vx >= 10 && vx <= W - 10) { rCtx.beginPath(); rCtx.moveTo(vx, 10); rCtx.lineTo(vx, H - 10); rCtx.stroke(); }
+        if (hz >= 10 && hz <= H - 10) { rCtx.beginPath(); rCtx.moveTo(10, hz); rCtx.lineTo(W - 10, hz); rCtx.stroke(); }
+      }
+      rCtx.restore();
+
+      const kRad = 1.0 / lambda, thetaRad = (twoThetaDeg * 0.5 * Math.PI) / 180;
+      const cX = -kRad * Math.cos(thetaRad), cZ = kRad * Math.sin(thetaRad), dkZ = 2 * kRad * Math.sin(thetaRad);
+      const cPx = toPx(cX, cZ), tipPx = toPx(0, dkZ);
+
+      rCtx.save(); rCtx.strokeStyle = 'rgba(248,250,252,0.85)'; rCtx.setLineDash([5, 4]); rCtx.lineWidth = 1.7;
+      rCtx.beginPath(); rCtx.arc(cPx.u, cPx.v, kRad * pxPerInvA, 0, Math.PI * 2); rCtx.stroke(); rCtx.restore();
+
+      const maxH = 12, maxK = Math.ceil(12 * bRatio) + 1, maxL = Math.ceil(12 * cRatio) + 1;
+      const glowR = nCells === 0 ? 0 : Math.min(13, 22 / Math.max(1.5, nCells)), sliceTol = 0.08;
+
+      for (let h = -maxH; h <= maxH; h++) {
+        for (let k = -maxK; k <= maxK; k++) {
+          for (let l = -maxL; l <= maxL; l++) {
+            const Y = h * aHat.y + k * bStar.y + l * cStar.y;
+            if (Math.abs(Y) > sliceTol) continue;
+            const X = h * aHat.x + k * bStar.x + l * cStar.x;
+            const Z = h * aHat.z + k * bStar.z + l * cStar.z;
+            const p = toPx(X, Z);
+            if (p.u < 10 || p.u > W - 10 || p.v < 10 || p.v > H - 10) continue;
+
+            const isForbidden = $('chkCentered').checked && Math.abs(h + k + l) % 2 === 1;
+            const planeWeight = Math.max(0.25, 1.0 - Math.abs(Y) / sliceTol);
+
+            if (!isForbidden && glowR > 1.2) {
+              rCtx.save(); rCtx.globalAlpha = planeWeight;
+              const grad = rCtx.createRadialGradient(p.u, p.v, 1, p.u, p.v, glowR);
+              grad.addColorStop(0, 'rgba(52,211,153,0.45)'); grad.addColorStop(1, 'rgba(52,211,153,0)');
+              rCtx.fillStyle = grad; rCtx.beginPath(); rCtx.arc(p.u, p.v, glowR, 0, Math.PI * 2); rCtx.fill(); rCtx.restore();
+            }
+
+            rCtx.save(); rCtx.globalAlpha = planeWeight; rCtx.beginPath();
+            if (isForbidden) {
+              rCtx.arc(p.u, p.v, 4.0, 0, Math.PI * 2); rCtx.strokeStyle = 'rgba(251,146,60,0.85)'; rCtx.lineWidth = 1.4; rCtx.stroke();
+            } else {
+              rCtx.arc(p.u, p.v, (h === 0 && k === 0 && l === 0) ? 4.8 : 3.8, 0, Math.PI * 2);
+              rCtx.fillStyle = nCells === 0 ? 'rgba(148,163,184,0.35)' : '#34d399'; rCtx.fill();
+            }
+            if (Math.abs(h) <= 4 && Math.abs(k) <= 4 && Math.abs(l) <= 4) {
+              rCtx.fillStyle = isForbidden ? '#fb923c' : '#cbd5e1'; rCtx.font = '10px system-ui,sans-serif';
+              rCtx.fillText(`(${h},${k},${l})`, p.u + 6, p.v + 3);
+            }
+            rCtx.restore();
+          }
+        }
+      }
+
+      rCtx.fillStyle = '#f8fafc'; rCtx.beginPath(); rCtx.arc(cPx.u, cPx.v, 3.6, 0, Math.PI * 2); rCtx.fill();
+      drawArrow(rCtx, cPx.u, cPx.v, ox, oy, '#38bdf8', 'k₀', 2.2);
+      drawArrow(rCtx, cPx.u, cPx.v, tipPx.u, tipPx.v, '#fb7185', 'k', 2.2);
+      drawArrow(rCtx, ox, oy, tipPx.u, tipPx.v, '#fbbf24', 'Δk', 2.5);
+      rCtx.strokeStyle = '#fbbf24'; rCtx.lineWidth = 2; rCtx.beginPath(); rCtx.arc(tipPx.u, tipPx.v, 5.2, 0, Math.PI * 2); rCtx.stroke();
+
+      const phi = (phiDeg * Math.PI) / 180, chi = (chiDeg * Math.PI) / 180;
+      const hP = dkZ * Math.sin(chi) * Math.sin(phi), kP = dkZ * Math.sin(chi) * Math.cos(phi) * bRatio, lP = dkZ * Math.cos(chi) * cRatio;
+      rCtx.fillStyle = '#cbd5e1'; rCtx.font = 'bold 11.5px system-ui, sans-serif';
+      rCtx.fillText(`Orthorhombic a : b : c = 1 : ${bRatio.toFixed(2)} : ${cRatio.toFixed(2)}   |   Probed (h, k, l) = (${hP.toFixed(2)}, ${kP.toFixed(2)}, ${lP.toFixed(2)})`, 14, 22);
+    }
+
+    function computeNiceTicks(minDeg, maxDeg) {
+      const span = maxDeg - minDeg;
+      if (span >= 150) return [0, 30, 60, 90, 120, 150, 180];
+      const steps = [0.2, 0.5, 1, 2, 5, 10, 15, 20, 30];
+      const step = steps.find((s) => s >= span / 6) || 30;
+      const ticks = [];
+      for (let v = Math.ceil(minDeg / step) * step; v <= maxDeg + 1e-6; v += step) ticks.push(Number(v.toFixed(2)));
+      return ticks;
+    }
+
+    function renderScanPlot(ctx, canvas, minDeg, maxDeg, evalAtDeg, strokeColor, fillColor, showCursor, peakLabels, zoomBox) {
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const { pad, plotW, baseY, plotH } = getPlotGeom(canvas);
+      const span = maxDeg - minDeg, degToFrac = (d) => (d - minDeg) / span;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148,163,184,0.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad, baseY); ctx.lineTo(pad + plotW, baseY); ctx.moveTo(pad, baseY); ctx.lineTo(pad, baseY - plotH); ctx.stroke();
+
+      [0.5, 1.0].forEach((lvl) => {
+        const gy = baseY - lvl * plotH;
+        ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(pad + plotW, gy); ctx.stroke();
+        ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui,sans-serif'; ctx.fillText(`${Math.round(lvl * 100)}%`, 6, gy + 3);
+      });
+
+      ctx.save(); ctx.beginPath(); ctx.rect(pad, 0, plotW, baseY + 1); ctx.clip();
+      ctx.strokeStyle = strokeColor; ctx.fillStyle = fillColor; ctx.lineWidth = 2.0;
+
+      ctx.beginPath(); ctx.moveTo(pad, baseY);
+      for (let i = 0; i <= SCAN_SAMPLES; i++) {
+        const deg = minDeg + (i / SCAN_SAMPLES) * span;
+        ctx.lineTo(pad + (i / SCAN_SAMPLES) * plotW, baseY - evalAtDeg(deg) * plotH);
+      }
+      ctx.lineTo(pad + plotW, baseY); ctx.closePath(); ctx.fill();
+
+      ctx.beginPath();
+      for (let i = 0; i <= SCAN_SAMPLES; i++) {
+        const deg = minDeg + (i / SCAN_SAMPLES) * span, x = pad + (i / SCAN_SAMPLES) * plotW, y = baseY - evalAtDeg(deg) * plotH;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      if (peakLabels && peakLabels.length > 0 && nCells > 0) {
+        ctx.font = 'bold 9.5px system-ui,sans-serif'; ctx.textAlign = 'center';
+        const boxes = [];
+        for (let m = 0; m < peakLabels.length; m++) {
+          const pk = peakLabels[m];
+          if (pk.twoTheta < minDeg || pk.twoTheta > maxDeg || pk.normHeight < 0.03) continue;
+          const px = pad + degToFrac(pk.twoTheta) * plotW, topY = baseY - pk.normHeight * plotH;
+          const str = pk.labels.length > 2 ? `${pk.labels[0]}/${pk.labels[1]}…` : pk.labels.join('/');
+          const tw = ctx.measureText(str).width + 4;
+          let ly = Math.max(13, topY - 6);
+          if (boxes.some((b) => Math.abs(px - b.x) < (tw + b.w) * 0.5 && Math.abs(ly - b.y) < 11)) ly = Math.max(13, ly - 12);
+          if (!boxes.some((b) => Math.abs(px - b.x) < (tw + b.w) * 0.5 && Math.abs(ly - b.y) < 11)) {
+            const insp = Math.abs(pk.twoTheta - twoThetaDeg) < 0.30;
+            ctx.strokeStyle = insp ? 'rgba(251,191,36,0.7)' : 'rgba(52,211,153,0.35)'; ctx.lineWidth = 0.9;
+            ctx.beginPath(); ctx.moveTo(px, topY - 1); ctx.lineTo(px, ly + 2); ctx.stroke();
+            ctx.fillStyle = insp ? '#fde047' : '#a7f3d0'; ctx.fillText(str, px, ly);
+            boxes.push({ x: px, y: ly, w: tw });
+          }
+        }
+        ctx.textAlign = 'left';
+      }
+
+      if (twoThetaDeg >= minDeg && twoThetaDeg <= maxDeg) {
+        const curX = pad + degToFrac(twoThetaDeg) * plotW;
+        ctx.strokeStyle = 'rgba(251,191,36,0.75)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(curX, baseY + 4); ctx.lineTo(curX, baseY - plotH - 4); ctx.stroke(); ctx.setLineDash([]);
+        if (showCursor) {
+          ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(curX, baseY - evalAtDeg(twoThetaDeg) * plotH, 4.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      if (zoomBox) {
+        const zx1 = Math.min(zoomBox.x1, zoomBox.x2), zx2 = Math.max(zoomBox.x1, zoomBox.x2);
+        ctx.fillStyle = 'rgba(56,189,248,0.22)'; ctx.fillRect(zx1, baseY - plotH, zx2 - zx1, plotH);
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.2; ctx.strokeRect(zx1, baseY - plotH, zx2 - zx1, plotH);
+      }
+      ctx.restore();
+
+      const dec = span < 10 ? 1 : 0;
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'center';
+      computeNiceTicks(minDeg, maxDeg).forEach((deg) => {
+        const tx = pad + degToFrac(deg) * plotW;
+        if (tx >= pad - 4 && tx <= pad + plotW + 4) ctx.fillText(`${deg.toFixed(dec)}°`, tx, baseY + 15);
+      });
+      ctx.textAlign = 'left'; ctx.restore();
+    }
+
+    function animate(ts) {
+      if (lastTimestamp !== null && autoSweep) {
+        twoThetaDeg += sweepDir * ((ts - lastTimestamp) / 1000) * sweepSpeed;
+        if (twoThetaDeg >= TT_MAX) { twoThetaDeg = TT_MAX; sweepDir = -1; }
+        else if (twoThetaDeg <= TT_MIN) { twoThetaDeg = TT_MIN; sweepDir = 1; }
+        $('twoThetaSlider').value = twoThetaDeg;
+        updateLabels();
+      }
+      lastTimestamp = ts;
+
+      updateTheoreticalPowder();
+      renderAlignmentSchematic();
+      renderReciprocalSpace();
+      renderScanPlot(dCtx, $('detectorCanvas'), TT_MIN, TT_MAX, (d) => evaluateDiffraction3D(d).peakIntensity, '#38bdf8', 'rgba(56,189,248,0.18)', true, null, null);
+      renderScanPlot(pCtx, $('powderCanvas'), pZoomMin, pZoomMax, (d) => evalRawPowderAtTwoTheta(d) / theoMaxVal, '#34d399', 'rgba(52,211,153,0.18)', false, powderPeakMarkers, dragMode === 'zoom' ? { x1: dragStartX, x2: dragCurX } : null);
+      requestAnimationFrame(animate);
+    }
+
+    updateLabels();
+    updateZoomUI();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

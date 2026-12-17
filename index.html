@@ -58,7 +58,7 @@
   <div class="container">
     <header>
       <h1>3D Bragg Diffraction: Orthorhombic Lattice (b/a, c/a), Lab Alignment (φ, χ) &amp; Powder</h1>
-      <span>2θ Range 0°–180° • Body-Centered (I) vs. Primitive (P) • Two-Angle Eulerian Alignment</span>
+      <span>2θ Range 0°–180° • Body-Centered (I) vs. Primitive (P) • Centrosymmetric • Two-Angle Eulerian Alignment</span>
     </header>
 
     <div class="controls">
@@ -112,7 +112,7 @@
       <div class="card">
         <div class="card-title">
           <span>1. Sample Alignment Schematic in Lab Coordinates</span>
-          <label class="checkbox-label"><input type="checkbox" id="chkCentered" checked /><span>Body-Centered I (+½, +½, +½)</span></label>
+          <label class="checkbox-label"><input type="checkbox" id="chkCentered" checked /><span>Body-Centered I (8×⅛ corner + 1 body = 2 atoms)</span></label>
         </div>
         <canvas id="schemaCanvas" width="520" height="310"></canvas>
         <div class="legend">
@@ -276,8 +276,12 @@
     }, { passive: false });
 
     function updateLabels() {
-      const atoms = nCells * nCells * nCells * ($('chkCentered').checked ? 2 : 1);
-      $('nVal').textContent = `${nCells}³ (${atoms.toLocaleString()} atoms)`;
+
+          const isI = $('chkCentered').checked;
+          const atomsPerCell = 8 * (1 / 8) + (isI ? 1 : 0);
+          const atoms = nCells * nCells * nCells * atomsPerCell;
+          $('nVal').textContent = `${nCells}³ (${atoms.toLocaleString()} atoms; ${isI ? '8×⅛ + 1' : '8×⅛'}/cell)`;
+
       $('bVal').textContent = `${bRatio.toFixed(2)} a`;
       $('cVal').textContent = `${cRatio.toFixed(2)} a`;
       $('phiVal').textContent = `${phiDeg.toFixed(1)}°`;
@@ -424,9 +428,13 @@
       const amp = laue1D(pA, nCells) * laue1D(pB, nCells) * laue1D(pC, nCells);
       const corner = amp * amp;
       if (!$('chkCentered').checked) return { peakIntensity: corner, cornerPeakIntensity: corner };
-      const c = Math.cos((pA + pB + pC) * 0.25);
-      return { peakIntensity: corner * c * c, cornerPeakIntensity: corner };
+
+      // Centrosymmetric I-cell around cell center: 8 corners * (1/8) + 1 body center
+      const fCorners = 8 * (1 / 8) * Math.cos(pA * 0.5) * Math.cos(pB * 0.5) * Math.cos(pC * 0.5);
+      const fNorm = (fCorners + 1.0) / 2.0;
+      return { peakIntensity: corner * fNorm * fNorm, cornerPeakIntensity: corner };
     }
+
 
     function drawArrow(ctx, x1, y1, x2, y2, color, label, lw = 2.4, font = 'bold 12px system-ui, sans-serif') {
       const dx = x2 - x1, dy = y2 - y1;
@@ -484,15 +492,64 @@
         sCtx.beginPath(); f.forEach((idx, k) => k === 0 ? sCtx.moveTo(vtx[idx].u, vtx[idx].v) : sCtx.lineTo(vtx[idx].u, vtx[idx].v)); sCtx.closePath(); sCtx.fill();
       });
       sCtx.strokeStyle = 'rgba(226, 232, 240, 0.72)'; sCtx.lineWidth = 1.4;
-      edges.forEach(([i, j]) => { sCtx.beginPath(); sCtx.moveTo(vtx[i].u, vtx[i].v); sCtx.lineTo(vtx[j].u, vtx[j].v); sCtx.stroke(); });
-      sCtx.restore();
 
-      sCtx.fillStyle = '#e2e8f0';
-      vtx.forEach((pt) => { sCtx.beginPath(); sCtx.arc(pt.u, pt.v, 2.7, 0, Math.PI * 2); sCtx.fill(); });
+      // Draw 1/8 octant wedges at the 8 unit-cell corners (sliced by the 3 adjacent cell faces)
+      const octR = 8.5;
+      const cornersSign = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      cornersSign.forEach(([sa, sb, sc], idx) => {
+        const origin = vtx[idx];
+        const edgeA = iso(
+          (sa * ha - sa * octR) * aHat.x + sb * hb * bHat.x + sc * hc * cHat.x,
+          (sa * ha - sa * octR) * aHat.y + sb * hb * bHat.y + sc * hc * cHat.y,
+          (sa * ha - sa * octR) * aHat.z + sb * hb * bHat.z + sc * hc * cHat.z
+        );
+        const edgeB = iso(
+          sa * ha * aHat.x + (sb * hb - sb * octR) * bHat.x + sc * hc * cHat.x,
+          sa * ha * aHat.y + (sb * hb - sb * octR) * bHat.y + sc * hc * cHat.y,
+          sa * ha * aHat.z + (sb * hb - sb * octR) * bHat.z + sc * hc * cHat.z
+        );
+        const edgeC = iso(
+          sa * ha * aHat.x + sb * hb * bHat.x + (sc * hc - sc * octR) * cHat.x,
+          sa * ha * aHat.y + sb * hb * bHat.y + (sc * hc - sc * octR) * cHat.y,
+          sa * ha * aHat.z + sb * hb * bHat.z + (sc * hc - sc * octR) * cHat.z
+        );
+
+        const drawSlice = (p1, p2, fill) => {
+          const mid = { u: (p1.u + p2.u) * 0.5, v: (p1.v + p2.v) * 0.5 };
+          const ctrl = { u: origin.u + (mid.u - origin.u) * 1.42, v: origin.v + (mid.v - origin.v) * 1.42 };
+          sCtx.beginPath();
+          sCtx.moveTo(origin.u, origin.v);
+          sCtx.lineTo(p1.u, p1.v);
+          sCtx.quadraticCurveTo(ctrl.u, ctrl.v, p2.u, p2.v);
+          sCtx.closePath();
+          sCtx.fillStyle = fill;
+          sCtx.fill();
+          sCtx.strokeStyle = '#94a3b8';
+          sCtx.lineWidth = 0.8;
+          sCtx.stroke();
+        };
+
+        drawSlice(edgeA, edgeB, 'rgba(226, 232, 240, 0.85)');
+        drawSlice(edgeB, edgeC, 'rgba(148, 163, 184, 0.85)');
+        drawSlice(edgeA, edgeC, 'rgba(203, 213, 225, 0.85)');
+      });
+
+      sCtx.fillStyle = '#cbd5e1'; sCtx.font = 'bold 10px system-ui,sans-serif';
+      sCtx.fillText('⅛', vtx[1].u + 5, vtx[1].v + 4);
+
       if ($('chkCentered').checked) {
-        sCtx.fillStyle = '#fb923c'; sCtx.beginPath(); sCtx.arc(pO.u, pO.v, 4.4, 0, Math.PI * 2); sCtx.fill();
-        sCtx.strokeStyle = '#0b1120'; sCtx.lineWidth = 1; sCtx.stroke();
+        const bodyGrad = sCtx.createRadialGradient(pO.u - 2.5, pO.v - 2.5, 1, pO.u, pO.v, 8.5);
+        bodyGrad.addColorStop(0, '#fed7aa');
+        bodyGrad.addColorStop(0.5, '#fb923c');
+        bodyGrad.addColorStop(1, '#9a3412');
+        sCtx.fillStyle = bodyGrad;
+        sCtx.beginPath(); sCtx.arc(pO.u, pO.v, 8.5, 0, Math.PI * 2); sCtx.fill();
+        sCtx.strokeStyle = '#0b1120'; sCtx.lineWidth = 1.1; sCtx.stroke();
+        sCtx.fillStyle = '#fb923c'; sCtx.font = 'bold 10.5px system-ui,sans-serif';
+        sCtx.fillText('1', pO.u + 10, pO.v - 6);
       }
+
+
 
       const pA = iso(aHat.x * (ha + 28), aHat.y * (ha + 28), aHat.z * (ha + 28));
       const pB = iso(bHat.x * (hb + 28), bHat.y * (hb + 28), bHat.z * (hb + 28));
